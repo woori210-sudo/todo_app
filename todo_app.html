@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<html lang="ko" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>체크플로우 — 스마트 TODO 앱</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Apple SD Gothic Neo', 'Malgun Gothic', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              200: '#c7d2fe',
+              400: '#818cf8',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Checkbox pop animation */
+    @keyframes checkPop {
+      0% { transform: scale(0.8); }
+      50% { transform: scale(1.18); }
+      100% { transform: scale(1); }
+    }
+    .animate-check {
+      animation: checkPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Drag visual indicator */
+    .task-card.dragging {
+      opacity: 0.45;
+      transform: scale(0.99);
+    }
+    .task-card.drag-over {
+      box-shadow: 0 -2px 0 0 #6366f1;
+    }
+
+    /* Smooth transitions */
+    .drawer-transition {
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+    }
+
+    /* Progress ring transition */
+    .progress-ring-circle {
+      transition: stroke-dashoffset 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+  </style>
+</head>
+<body class="h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 overflow-hidden selection:bg-brand-100 selection:text-brand-700 dark:selection:bg-brand-600/30 dark:selection:text-brand-200">
+
+  <!-- App Shell -->
+  <div id="appShell" class="flex h-full w-full relative overflow-hidden">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-30 hidden lg:hidden"></div>
+
+    <!-- Left Sidebar -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 drawer-transition shrink-0">
+      <!-- Brand Header -->
+      <div class="px-5 pt-5 pb-4 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-500 to-violet-600 flex items-center justify-center text-white shadow-sm shadow-brand-500/25">
+            <i data-lucide="check-check" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h1 class="text-sm font-bold tracking-tight text-slate-900 dark:text-white leading-none">체크플로우</h1>
+            <p id="todayDateLabel" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1"></p>
+          </div>
+        </div>
+        <button id="closeSidebarBtn" type="button" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="사이드바 닫기">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Daily Progress Card -->
+      <div class="mx-4 mb-4 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 flex items-center gap-3.5">
+        <div class="relative w-12 h-12 shrink-0 flex items-center justify-center">
+          <svg class="w-12 h-12" viewBox="0 0 44 44">
+            <circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" stroke-width="4" class="text-slate-200 dark:text-slate-700"></circle>
+            <circle id="progressRing" cx="22" cy="22" r="18" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-dasharray="113.097" stroke-dashoffset="113.097" class="text-brand-500 progress-ring-circle"></circle>
+          </svg>
+          <span id="progressPercent" class="absolute text-[11px] font-bold text-slate-800 dark:text-slate-100">0%</span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-semibold text-slate-800 dark:text-slate-100">전체 달성률</div>
+          <p id="progressSubtext" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">0 / 0 완료</p>
+        </div>
+      </div>
+
+      <!-- Scrollable Navigation -->
+      <nav class="flex-1 overflow-y-auto px-3 space-y-5 pb-4">
+        <!-- Smart Views -->
+        <div>
+          <div class="px-2.5 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">스마트 보기</div>
+          <ul id="smartViewsList" class="space-y-0.5">
+            <li>
+              <button type="button" data-view="today" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors">
+                <span class="flex items-center gap-2.5">
+                  <i data-lucide="sun" class="w-4 h-4 text-amber-500"></i>
+                  <span>오늘</span>
+                </span>
+                <span data-count="today" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">0</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-view="upcoming" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors">
+                <span class="flex items-center gap-2.5">
+                  <i data-lucide="calendar-days" class="w-4 h-4 text-brand-500"></i>
+                  <span>예정</span>
+                </span>
+                <span data-count="upcoming" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">0</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-view="important" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors">
+                <span class="flex items-center gap-2.5">
+                  <i data-lucide="star" class="w-4 h-4 text-rose-500"></i>
+                  <span>중요</span>
+                </span>
+                <span data-count="important" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">0</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-view="all" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors">
+                <span class="flex items-center gap-2.5">
+                  <i data-lucide="inbox" class="w-4 h-4 text-sky-500"></i>
+                  <span>전체 할 일</span>
+                </span>
+                <span data-count="all" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">0</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-view="completed" class="nav-item w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors">
+                <span class="flex items-center gap-2.5">
+                  <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-500"></i>
+                  <span>완료됨</span>
+                </span>
+                <span data-count="completed" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">0</span>
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Projects / Categories -->
+        <div>
+          <div class="px-2.5 mb-1.5 flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">프로젝트</span>
+            <button id="openAddProjectBtn" type="button" class="p-1 rounded-md text-slate-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-slate-800 transition-colors" title="새 프로젝트 추가" aria-label="새 프로젝트 추가">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <ul id="projectsList" class="space-y-0.5"></ul>
+        </div>
+
+        <!-- Pomodoro Focus Mini Widget -->
+        <div class="mx-1 p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-slate-800 dark:to-slate-900 text-white shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+              <i data-lucide="timer" class="w-3.5 h-3.5 text-brand-400"></i>
+              <span id="pomoModeLabel">집중 타이머</span>
+            </div>
+            <button id="pomoSwitchModeBtn" type="button" class="text-[11px] px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-slate-200 transition-colors">휴식 전환</button>
+          </div>
+          <div id="pomoDisplay" class="text-2xl font-bold tracking-tight tabular-nums text-center my-1.5">25:00</div>
+          <div id="pomoActiveTask" class="text-[11px] text-slate-400 text-center truncate mb-2.5">작업을 선택해 집중해보세요</div>
+          <div class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mb-3">
+            <div id="pomoBar" class="h-full bg-brand-400 rounded-full transition-all duration-300" style="width: 100%"></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="pomoToggleBtn" type="button" class="flex-1 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-400 text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5">
+              <i data-lucide="play" class="w-3.5 h-3.5"></i>
+              <span>시작</span>
+            </button>
+            <button id="pomoResetBtn" type="button" class="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition-colors" title="초기화" aria-label="타이머 초기화">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Sidebar Footer -->
+      <div class="p-3 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+        <button id="openBackupBtn" type="button" class="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>백업 / 복원</span>
+        </button>
+        <button id="themeToggleBtn" type="button" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" title="테마 전환" aria-label="다크/라이트 모드 전환">
+          <i id="themeIcon" data-lucide="moon" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+      <!-- Top Header -->
+      <header class="px-4 sm:px-7 py-4 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <button id="openSidebarBtn" type="button" class="lg:hidden p-2 -ml-1 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="메뉴 열기">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 id="viewTitle" class="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white truncate">오늘</h2>
+              <span id="viewBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-500/15 text-brand-600 dark:text-brand-300 shrink-0">0</span>
+            </div>
+            <p id="viewSubtitle" class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">오늘 집중해야 할 작업들을 정리해보세요.</p>
+          </div>
+        </div>
+
+        <!-- Search & Clear Actions -->
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="relative hidden sm:block">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="searchInput" type="text" placeholder="할 일 검색..." class="w-44 md:w-56 pl-9 pr-8 py-1.5 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-brand-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none transition-all placeholder:text-slate-400" />
+            <button id="clearSearchBtn" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" aria-label="검색어 지우기">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <button id="clearCompletedBtn" type="button" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">완료 항목 비우기</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Workspace Body -->
+      <div class="flex-1 overflow-y-auto px-4 sm:px-7 py-5">
+        <div class="max-w-3xl mx-auto space-y-5">
+
+          <!-- Mobile Search Bar -->
+          <div class="relative sm:hidden">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="mobileSearchInput" type="text" placeholder="할 일 검색..." class="w-full pl-9 pr-8 py-2 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:border-brand-400 focus:outline-none" />
+          </div>
+
+          <!-- Quick Add Form -->
+          <form id="quickAddForm" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm focus-within:border-brand-400 dark:focus-within:border-brand-500 focus-within:ring-4 focus-within:ring-brand-500/10 transition-all p-3 sm:p-4">
+            <div class="flex items-center gap-3">
+              <div class="w-5 h-5 rounded-full border-2 border-dashed border-slate-300 dark:border-slate-600 shrink-0"></div>
+              <input id="quickAddInput" type="text" autocomplete="off" placeholder="새로운 할 일을 입력하세요... (단축키: N)" class="flex-1 bg-transparent text-sm sm:text-base font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none min-w-0" />
+              <button type="submit" class="px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold shadow-sm shadow-brand-500/20 transition-all shrink-0 flex items-center gap-1.5">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>추가</span>
+              </button>
+            </div>
+            <!-- Quick Add Options Row -->
+            <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-2 text-xs">
+              <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5">
+                <button type="button" data-quick-date="today" class="quick-date-btn px-2 py-1 rounded-md font-medium transition-colors">오늘</button>
+                <button type="button" data-quick-date="tomorrow" class="quick-date-btn px-2 py-1 rounded-md font-medium transition-colors">내일</button>
+                <button type="button" data-quick-date="none" class="quick-date-btn px-2 py-1 rounded-md font-medium transition-colors">기한 없음</button>
+              </div>
+              <input id="quickDateInput" type="date" aria-label="마감일 선택" class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-transparent focus:border-brand-400 focus:outline-none cursor-pointer" />
+              <select id="quickPrioritySelect" aria-label="우선순위 선택" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-transparent focus:border-brand-400 focus:outline-none cursor-pointer font-medium">
+                <option value="medium">우선순위: 보통</option>
+                <option value="high">우선순위: 높음</option>
+                <option value="low">우선순위: 낮음</option>
+              </select>
+              <select id="quickProjectSelect" aria-label="프로젝트 선택" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-transparent focus:border-brand-400 focus:outline-none cursor-pointer font-medium"></select>
+            </div>
+          </form>
+
+          <!-- Filter & Sort Toolbar -->
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div id="priorityFilterGroup" class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" data-priority-filter="all" class="priority-filter-btn px-3 py-1 rounded-full text-xs font-semibold transition-colors">전체</button>
+              <button type="button" data-priority-filter="high" class="priority-filter-btn px-3 py-1 rounded-full text-xs font-semibold transition-colors">높음</button>
+              <button type="button" data-priority-filter="medium" class="priority-filter-btn px-3 py-1 rounded-full text-xs font-semibold transition-colors">보통</button>
+              <button type="button" data-priority-filter="low" class="priority-filter-btn px-3 py-1 rounded-full text-xs font-semibold transition-colors">낮음</button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <label for="sortSelect" class="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">정렬:</label>
+              <select id="sortSelect" class="text-xs font-medium px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 focus:border-brand-400 focus:outline-none cursor-pointer">
+                <option value="manual">수동 순서 (드래그)</option>
+                <option value="dueDate">마감일순</option>
+                <option value="priority">우선순위순</option>
+                <option value="newest">최신순</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Task List Container -->
+          <div id="taskList" class="space-y-2.5 pb-12"></div>
+
+          <!-- Empty State -->
+          <div id="emptyState" class="hidden py-16 text-center">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center text-slate-400 dark:text-slate-500 mb-3">
+              <i data-lucide="sparkles" class="w-7 h-7"></i>
+            </div>
+            <h3 id="emptyTitle" class="text-sm font-semibold text-slate-700 dark:text-slate-200">표시할 할 일이 없습니다</h3>
+            <p id="emptyDesc" class="text-xs text-slate-500 dark:text-slate-400 mt-1">위 입력창에서 새 작업을 추가해보세요.</p>
+          </div>
+
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Task Detail Drawer -->
+    <div id="detailBackdrop" class="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px] z-30 hidden xl:hidden"></div>
+    <aside id="detailPanel" class="fixed xl:static inset-y-0 right-0 z-40 w-80 sm:w-96 max-w-[92vw] bg-white dark:bg-slate-900 border-l border-slate-200/80 dark:border-slate-800 flex flex-col transform translate-x-full xl:hidden drawer-transition shrink-0">
+      <div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">작업 상세</span>
+        <div class="flex items-center gap-1">
+          <button id="detailFocusBtn" type="button" class="px-2.5 py-1 rounded-lg text-xs font-medium text-brand-600 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/15 hover:bg-brand-100 dark:hover:bg-brand-500/25 transition-colors flex items-center gap-1" title="포모도로 타이머에 연결">
+            <i data-lucide="timer" class="w-3.5 h-3.5"></i>
+            <span>집중</span>
+          </button>
+          <button id="closeDetailBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="상세 패널 닫기">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="detailBody" class="flex-1 overflow-y-auto p-5 space-y-5">
+        <!-- Title & Complete -->
+        <div class="flex items-start gap-3">
+          <button id="detailCompleteBtn" type="button" class="mt-1 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors" aria-label="완료 상태 전환"></button>
+          <input id="detailTitleInput" type="text" class="flex-1 bg-transparent text-base font-bold text-slate-900 dark:text-white focus:outline-none border-b border-transparent focus:border-brand-400 pb-1" />
+        </div>
+
+        <!-- Metadata Grid -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="detailDueDate" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">마감일</label>
+            <input id="detailDueDate" type="date" class="w-full px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-transparent focus:border-brand-400 focus:outline-none" />
+          </div>
+          <div>
+            <label for="detailPriority" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">우선순위</label>
+            <select id="detailPriority" class="w-full px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-transparent focus:border-brand-400 focus:outline-none">
+              <option value="high">높음</option>
+              <option value="medium">보통</option>
+              <option value="low">낮음</option>
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label for="detailProject" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">프로젝트</label>
+            <select id="detailProject" class="w-full px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-transparent focus:border-brand-400 focus:outline-none"></select>
+          </div>
+        </div>
+
+        <!-- Subtasks -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">하위 작업</span>
+            <span id="detailSubtaskStats" class="text-[11px] text-slate-400">0/0</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
+            <div id="detailSubtaskBar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <ul id="detailSubtaskList" class="space-y-1.5 mb-2.5"></ul>
+          <form id="addSubtaskForm" class="flex items-center gap-2">
+            <input id="newSubtaskInput" type="text" placeholder="하위 작업 추가..." class="flex-1 px-3 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+            <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-brand-500 hover:text-white text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors">추가</button>
+          </form>
+        </div>
+
+        <!-- Notes -->
+        <div>
+          <label for="detailNotes" class="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">메모</label>
+          <textarea id="detailNotes" rows="4" placeholder="세부 내용이나 참고 링크를 적어두세요..." class="w-full p-3 text-xs leading-relaxed rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 border border-transparent focus:border-brand-400 focus:outline-none resize-none"></textarea>
+        </div>
+      </div>
+
+      <!-- Detail Footer -->
+      <div class="p-4 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+        <span id="detailCreatedAt" class="text-[11px] text-slate-400"></span>
+        <button id="detailDeleteBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition-colors flex items-center gap-1.5">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          <span>삭제</span>
+        </button>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- Add Project Modal -->
+  <div id="projectModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]">
+    <div class="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">새 프로젝트 추가</h3>
+        <button id="closeProjectModalBtn" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="addProjectForm" class="space-y-4">
+        <div>
+          <label for="projectNameInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">프로젝트 이름</label>
+          <input id="projectNameInput" type="text" required maxlength="24" placeholder="예: 사이드 프로젝트, 여행 준비" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border border-transparent focus:border-brand-400 focus:outline-none" />
+        </div>
+        <div>
+          <span class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">색상 태그</span>
+          <div id="colorPickerGroup" class="flex items-center gap-2.5 flex-wrap"></div>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="cancelProjectBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">취소</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white shadow-sm">만들기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Backup / Restore Modal -->
+  <div id="backupModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]">
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">데이터 백업 및 복원</h3>
+        <button id="closeBackupModalBtn" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">모든 할 일과 프로젝트를 JSON 파일로 저장하거나, 이전에 백업한 JSON 파일을 불러올 수 있습니다.</p>
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <button id="exportJsonBtn" type="button" class="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-brand-400 hover:bg-brand-50/50 dark:hover:bg-brand-500/10 transition-all">
+          <i data-lucide="download" class="w-5 h-5 text-brand-500"></i>
+          <span class="text-xs font-semibold">JSON 내보내기</span>
+        </button>
+        <label class="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-500/10 transition-all cursor-pointer">
+          <i data-lucide="upload" class="w-5 h-5 text-emerald-500"></i>
+          <span class="text-xs font-semibold">JSON 불러오기</span>
+          <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+      </div>
+      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <button id="resetDemoBtn" type="button" class="text-xs font-medium text-slate-500 hover:text-rose-500 transition-colors">샘플 데이터로 초기화</button>
+        <button id="closeBackupFooterBtn" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]">
+    <div class="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl p-5">
+      <h3 id="confirmTitle" class="text-base font-bold text-slate-900 dark:text-white mb-1.5">확인</h3>
+      <p id="confirmMessage" class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-5"></p>
+      <div class="flex items-center justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">취소</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-sm">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-lg text-xs font-medium">
+    <span id="toastMessage"></span>
+    <button id="toastUndoBtn" type="button" class="hidden px-2.5 py-1 rounded-lg bg-white/15 dark:bg-slate-900/15 hover:bg-white/25 dark:hover:bg-slate-900/25 font-semibold transition-colors">실행 취소</button>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ---------- Utilities ----------
+      const STORAGE_KEY = 'checkflow_todo_v1';
+      const THEME_KEY = 'checkflow_theme_v1';
+
+      function pad2(n) {
+        return String(n).padStart(2, '0');
+      }
+
+      function getDateStr(offsetDays = 0) {
+        const d = new Date();
+        d.setDate(d.getDate() + offsetDays);
+        return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      }
+
+      function formatKoreanToday() {
+        const d = new Date();
+        const days = ['일', '월', '화', '수', '목', '금', '토'];
+        return `${d.getMonth() + 1}월 ${d.getDate()}일 (${days[d.getDay()]})`;
+      }
+
+      function formatDueDateBadge(dateStr) {
+        if (!dateStr) return null;
+        const today = getDateStr(0);
+        const tomorrow = getDateStr(1);
+        const yesterday = getDateStr(-1);
+        if (dateStr === today) return { label: '오늘', tone: 'today' };
+        if (dateStr === tomorrow) return { label: '내일', tone: 'tomorrow' };
+        if (dateStr === yesterday) return { label: '어제 (지연)', tone: 'overdue' };
+        if (dateStr < today) {
+          const [, m, d] = dateStr.split('-');
+          return { label: `${Number(m)}월 ${Number(d)}일 (지연)`, tone: 'overdue' };
+        }
+        const [, m, d] = dateStr.split('-');
+        return { label: `${Number(m)}월 ${Number(d)}일`, tone: 'future' };
+      }
+
+      function uid(prefix = 'id') {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function safeStorageGet(key) {
+        try {
+          return localStorage.getItem(key);
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function safeStorageSet(key, val) {
+        try {
+          localStorage.setItem(key, val);
+        } catch (e) {
+          // Ignore storage quota / sandbox restrictions
+        }
+      }
+
+      // ---------- Project Color Palette ----------
+      const PROJECT_COLORS = [
+        { id: 'indigo', hex: '#6366f1', bg: 'bg-indigo-500', soft: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' },
+        { id: 'emerald', hex: '#10b981', bg: 'bg-emerald-500', soft: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' },
+        { id: 'amber', hex: '#f59e0b', bg: 'bg-amber-500', soft: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' },
+        { id: 'rose', hex: '#f43f5e', bg: 'bg-rose-500', soft: 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' },
+        { id: 'sky', hex: '#0ea5e9', bg: 'bg-sky-500', soft: 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' },
+        { id: 'violet', hex: '#8b5cf6', bg: 'bg-violet-500', soft: 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300' },
+      ];
+
+      function getColorMeta(colorId) {
+        return PROJECT_COLORS.find(c => c.id === colorId) || PROJECT_COLORS[0];
+      }
+
+      // ---------- Default Initial Data ----------
+      function createDefaultData() {
+        const today = getDateStr(0);
+        const tomorrow = getDateStr(1);
+        const nextWeek = getDateStr(4);
+
+        return {
+          projects: [
+            { id: 'work', name: '업무', color: 'indigo' },
+            { id: 'personal', name: '개인', color: 'emerald' },
+            { id: 'study', name: '학습', color: 'amber' },
+            { id: 'health', name: '건강', color: 'rose' },
+          ],
+          tasks: [
+            {
+              id: uid('task'),
+              title: '주간 스프린트 회의 자료 정리',
+              notes: '핵심 KPI 변동 사항과 다음 주 우선순위 3가지를 슬라이드로 요약하기.',
+              dueDate: today,
+              priority: 'high',
+              projectId: 'work',
+              important: true,
+              completed: false,
+              order: 0,
+              createdAt: today,
+              subtasks: [
+                { id: uid('sub'), title: '지난주 완료 항목 체크', completed: true },
+                { id: uid('sub'), title: '차주 일정 및 리스크 정리', completed: false },
+                { id: uid('sub'), title: '팀 채널에 사전 공유', completed: false },
+              ],
+            },
+            {
+              id: uid('task'),
+              title: '저녁 장보기 및 식재료 정리',
+              notes: '닭가슴살, 브로콜리, 아보카도, 그릭요거트 구매',
+              dueDate: today,
+              priority: 'medium',
+              projectId: 'personal',
+              important: false,
+              completed: false,
+              order: 1,
+              createdAt: today,
+              subtasks: [],
+            },
+            {
+              id: uid('task'),
+              title: 'TypeScript 제네릭 심화 챕터 복습',
+              notes: 'Conditional Types와 Utility Types 예제 직접 구현해보기',
+              dueDate: tomorrow,
+              priority: 'medium',
+              projectId: 'study',
+              important: true,
+              completed: false,
+              order: 2,
+              createdAt: today,
+              subtasks: [
+                { id: uid('sub'), title: '공식 문서 예제 읽기', completed: true },
+                { id: uid('sub'), title: '실습 문제 5개 풀기', completed: false },
+              ],
+            },
+            {
+              id: uid('task'),
+              title: '30분 러닝 및 스트레칭',
+              notes: '무리하지 않고 페이스 6분대 유지',
+              dueDate: today,
+              priority: 'low',
+              projectId: 'health',
+              important: false,
+              completed: false,
+              order: 3,
+              createdAt: today,
+              subtasks: [],
+            },
+            {
+              id: uid('task'),
+              title: '분기별 구독 서비스 및 고정 지출 점검',
+              notes: '사용하지 않는 OTT 및 클라우드 요금제 해지 여부 확인',
+              dueDate: nextWeek,
+              priority: 'low',
+              projectId: 'personal',
+              important: false,
+              completed: false,
+              order: 4,
+              createdAt: today,
+              subtasks: [],
+            },
+            {
+              id: uid('task'),
+              title: '아침 이메일 인박스 정리 완료',
+              notes: '',
+              dueDate: today,
+              priority: 'medium',
+              projectId: 'work',
+              important: false,
+              completed: true,
+              order: 5,
+              createdAt: today,
+              subtasks: [],
+            },
+          ],
+        };
+      }
+
+      // ---------- Application State ----------
+      const state = {
+        projects: [],
+        tasks: [],
+        activeView: 'today', // 'today' | 'upcoming' | 'important' | 'all' | 'completed' | projectId
+        priorityFilter: 'all', // 'all' | 'high' | 'medium' | 'low'
+        sortBy: 'manual', // 'manual' | 'dueDate' | 'priority' | 'newest'
+        searchQuery: '',
+        selectedTaskId: null,
+        quickDatePreset: 'today', // 'today' | 'tomorrow' | 'none' | 'custom'
+        newProjectColor: 'indigo',
+        undoSnapshot: null,
+        confirmCallback: null,
+        draggedTaskId: null,
+        // Pomodoro state
+        pomo: {
+          mode: 'focus', // 'focus' | 'break'
+          duration: 25 * 60,
+          remaining: 25 * 60,
+          running: false,
+          intervalId: null,
+          linkedTaskId: null,
+        },
+      };
+
+      let toastTimer = null;
+
+      function loadState() {
+        const raw = safeStorageGet(STORAGE_KEY);
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.projects) && Array.isArray(parsed.tasks)) {
+              state.projects = parsed.projects;
+              state.tasks = parsed.tasks;
+              return;
+            }
+          } catch (e) {
+            // Fall through to defaults
+          }
+        }
+        const def = createDefaultData();
+        state.projects = def.projects;
+        state.tasks = def.tasks;
+      }
+
+      function saveState() {
+        safeStorageSet(STORAGE_KEY, JSON.stringify({
+          projects: state.projects,
+          tasks: state.tasks,
+        }));
+      }
+
+      // ---------- DOM Elements ----------
+      const els = {
+        sidebar: document.getElementById('sidebar'),
+        sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+        openSidebarBtn: document.getElementById('openSidebarBtn'),
+        closeSidebarBtn: document.getElementById('closeSidebarBtn'),
+        todayDateLabel: document.getElementById('todayDateLabel'),
+        progressRing: document.getElementById('progressRing'),
+        progressPercent: document.getElementById('progressPercent'),
+        progressSubtext: document.getElementById('progressSubtext'),
+        smartViewsList: document.getElementById('smartViewsList'),
+        projectsList: document.getElementById('projectsList'),
+        openAddProjectBtn: document.getElementById('openAddProjectBtn'),
+        themeToggleBtn: document.getElementById('themeToggleBtn'),
+        themeIcon: document.getElementById('themeIcon'),
+        openBackupBtn: document.getElementById('openBackupBtn'),
+
+        viewTitle: document.getElementById('viewTitle'),
+        viewBadge: document.getElementById('viewBadge'),
+        viewSubtitle: document.getElementById('viewSubtitle'),
+        searchInput: document.getElementById('searchInput'),
+        mobileSearchInput: document.getElementById('mobileSearchInput'),
+        clearSearchBtn: document.getElementById('clearSearchBtn'),
+        clearCompletedBtn: document.getElementById('clearCompletedBtn'),
+
+        quickAddForm: document.getElementById('quickAddForm'),
+        quickAddInput: document.getElementById('quickAddInput'),
+        quickDateInput: document.getElementById('quickDateInput'),
+        quickPrioritySelect: document.getElementById('quickPrioritySelect'),
+        quickProjectSelect: document.getElementById('quickProjectSelect'),
+
+        priorityFilterGroup: document.getElementById('priorityFilterGroup'),
+        sortSelect: document.getElementById('sortSelect'),
+        taskList: document.getElementById('taskList'),
+        emptyState: document.getElementById('emptyState'),
+        emptyTitle: document.getElementById('emptyTitle'),
+        emptyDesc: document.getElementById('emptyDesc'),
+
+        detailBackdrop: document.getElementById('detailBackdrop'),
+        detailPanel: document.getElementById('detailPanel'),
+        closeDetailBtn: document.getElementById('closeDetailBtn'),
+        detailFocusBtn: document.getElementById('detailFocusBtn'),
+        detailCompleteBtn: document.getElementById('detailCompleteBtn'),
+        detailTitleInput: document.getElementById('detailTitleInput'),
+        detailDueDate: document.getElementById('detailDueDate'),
+        detailPriority: document.getElementById('detailPriority'),
+        detailProject: document.getElementById('detailProject'),
+        detailSubtaskStats: document.getElementById('detailSubtaskStats'),
+        detailSubtaskBar: document.getElementById('detailSubtaskBar'),
+        detailSubtaskList: document.getElementById('detailSubtaskList'),
+        addSubtaskForm: document.getElementById('addSubtaskForm'),
+        newSubtaskInput: document.getElementById('newSubtaskInput'),
+        detailNotes: document.getElementById('detailNotes'),
+        detailCreatedAt: document.getElementById('detailCreatedAt'),
+        detailDeleteBtn: document.getElementById('detailDeleteBtn'),
+
+        projectModal: document.getElementById('projectModal'),
+        closeProjectModalBtn: document.getElementById('closeProjectModalBtn'),
+        cancelProjectBtn: document.getElementById('cancelProjectBtn'),
+        addProjectForm: document.getElementById('addProjectForm'),
+        projectNameInput: document.getElementById('projectNameInput'),
+        colorPickerGroup: document.getElementById('colorPickerGroup'),
+
+        backupModal: document.getElementById('backupModal'),
+        closeBackupModalBtn: document.getElementById('closeBackupModalBtn'),
+        closeBackupFooterBtn: document.getElementById('closeBackupFooterBtn'),
+        exportJsonBtn: document.getElementById('exportJsonBtn'),
+        importJsonInput: document.getElementById('importJsonInput'),
+        resetDemoBtn: document.getElementById('resetDemoBtn'),
+
+        confirmModal: document.getElementById('confirmModal'),
+        confirmTitle: document.getElementById('confirmTitle'),
+        confirmMessage: document.getElementById('confirmMessage'),
+        confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+        confirmOkBtn: document.getElementById('confirmOkBtn'),
+
+        toast: document.getElementById('toast'),
+        toastMessage: document.getElementById('toastMessage'),
+        toastUndoBtn: document.getElementById('toastUndoBtn'),
+
+        pomoModeLabel: document.getElementById('pomoModeLabel'),
+        pomoSwitchModeBtn: document.getElementById('pomoSwitchModeBtn'),
+        pomoDisplay: document.getElementById('pomoDisplay'),
+        pomoActiveTask: document.getElementById('pomoActiveTask'),
+        pomoBar: document.getElementById('pomoBar'),
+        pomoToggleBtn: document.getElementById('pomoToggleBtn'),
+        pomoResetBtn: document.getElementById('pomoResetBtn'),
+      };
+
+      // ---------- Theme Management ----------
+      function applyTheme(isDark) {
+        document.documentElement.classList.toggle('dark', isDark);
+        els.themeIcon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+        safeStorageSet(THEME_KEY, isDark ? 'dark' : 'light');
+        refreshIcons();
+      }
+
+      function initTheme() {
+        const saved = safeStorageGet(THEME_KEY);
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        applyTheme(saved ? saved === 'dark' : prefersDark);
+      }
+
+      // ---------- Icons Helper ----------
+      function refreshIcons() {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      }
+
+      // ---------- Toast & Confirm ----------
+      function showToast(message, allowUndo = false) {
+        if (toastTimer) clearTimeout(toastTimer);
+        els.toastMessage.textContent = message;
+        els.toastUndoBtn.classList.toggle('hidden', !allowUndo);
+        els.toast.classList.remove('hidden');
+        els.toast.classList.add('flex');
+        toastTimer = setTimeout(() => {
+          els.toast.classList.add('hidden');
+          els.toast.classList.remove('flex');
+        }, 4200);
+      }
+
+      function openConfirm(title, message, onConfirm) {
+        els.confirmTitle.textContent = title;
+        els.confirmMessage.textContent = message;
+        state.confirmCallback = onConfirm;
+        els.confirmModal.classList.remove('hidden');
+        els.confirmModal.classList.add('flex');
+      }
+
+      function closeConfirm() {
+        els.confirmModal.classList.add('hidden');
+        els.confirmModal.classList.remove('flex');
+        state.confirmCallback = null;
+      }
+
+      // ---------- Filtering & Sorting ----------
+      function isTaskInView(task, view) {
+        const today = getDateStr(0);
+        if (view === 'today') {
+          return !task.completed && task.dueDate && task.dueDate <= today;
+        }
+        if (view === 'upcoming') {
+          return !task.completed && task.dueDate && task.dueDate > today;
+        }
+        if (view === 'important') {
+          return !task.completed && (task.important || task.priority === 'high');
+        }
+        if (view === 'all') {
+          return !task.completed;
+        }
+        if (view === 'completed') {
+          return task.completed;
+        }
+        // Project view
+        return !task.completed && task.projectId === view;
+      }
+
+      function getFilteredTasks() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const priorityRank = { high: 0, medium: 1, low: 2 };
+
+        let list = state.tasks.filter(t => {
+          if (!isTaskInView(t, state.activeView)) return false;
+          if (state.priorityFilter !== 'all' && t.priority !== state.priorityFilter) return false;
+          if (q) {
+            const inTitle = t.title.toLowerCase().includes(q);
+            const inNotes = (t.notes || '').toLowerCase().includes(q);
+            const inSubs = (t.subtasks || []).some(s => s.title.toLowerCase().includes(q));
+            if (!inTitle && !inNotes && !inSubs) return false;
+          }
+          return true;
+        });
+
+        list = [...list];
+        if (state.sortBy === 'manual') {
+          list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        } else if (state.sortBy === 'dueDate') {
+          list.sort((a, b) => {
+            if (!a.dueDate && !b.dueDate) return (a.order ?? 0) - (b.order ?? 0);
+            if (!a.dueDate) return 1;
+            if (!b.dueDate) return -1;
+            return a.dueDate.localeCompare(b.dueDate);
+          });
+        } else if (state.sortBy === 'priority') {
+          list.sort((a, b) => (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1));
+        } else if (state.sortBy === 'newest') {
+          list.sort((a, b) => b.id.localeCompare(a.id));
+        }
+        return list;
+      }
+
+      // ---------- Render Functions ----------
+      function renderSidebar() {
+        els.todayDateLabel.textContent = formatKoreanToday();
+
+        // Progress ring
+        const total = state.tasks.length;
+        const done = state.tasks.filter(t => t.completed).length;
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        const circumference = 2 * Math.PI * 18; // ~113.097
+        const offset = circumference * (1 - pct / 100);
+        els.progressRing.style.strokeDashoffset = offset.toFixed(2);
+        els.progressPercent.textContent = `${pct}%`;
+        els.progressSubtext.textContent = `${done} / ${total} 완료`;
+
+        // Smart view counts & active style
+        const smartViews = ['today', 'upcoming', 'important', 'all', 'completed'];
+        smartViews.forEach(v => {
+          const count = state.tasks.filter(t => isTaskInView(t, v)).length;
+          const badge = els.smartViewsList.querySelector(`[data-count="${v}"]`);
+          if (badge) badge.textContent = count;
+
+          const btn = els.smartViewsList.querySelector(`[data-view="${v}"]`);
+          if (btn) {
+            const active = state.activeView === v;
+            btn.classList.toggle('bg-brand-50', active);
+            btn.classList.toggle('dark:bg-brand-500/15', active);
+            btn.classList.toggle('text-brand-700', active);
+            btn.classList.toggle('dark:text-brand-300', active);
+            btn.classList.toggle('text-slate-700', !active);
+            btn.classList.toggle('dark:text-slate-300', !active);
+            btn.classList.toggle('hover:bg-slate-100', !active);
+            btn.classList.toggle('dark:hover:bg-slate-800/70', !active);
+          }
+        });
+
+        // Projects list
+        els.projectsList.innerHTML = state.projects.map(p => {
+          const count = state.tasks.filter(t => isTaskInView(t, p.id)).length;
+          const active = state.activeView === p.id;
+          const color = getColorMeta(p.color);
+          return `
+            <li>
+              <button type="button" data-project-view="${escapeHtml(p.id)}" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
+                active
+                  ? 'bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              }">
+                <span class="flex items-center gap-2.5 min-w-0">
+                  <span class="w-2.5 h-2.5 rounded-full ${color.bg} shrink-0"></span>
+                  <span class="truncate">${escapeHtml(p.name)}</span>
+                </span>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">${count}</span>
+              </button>
+            </li>
+          `;
+        }).join('');
+
+        // Sync project selects (Quick Add & Detail)
+        const optionsHtml = state.projects.map(p => `<option value="${escapeHtml(p.id)}">프로젝트: ${escapeHtml(p.name)}</option>`).join('');
+        const prevQuick = els.quickProjectSelect.value;
+        els.quickProjectSelect.innerHTML = optionsHtml;
+        if (state.projects.some(p => p.id === state.activeView)) {
+          els.quickProjectSelect.value = state.activeView;
+        } else if (state.projects.some(p => p.id === prevQuick)) {
+          els.quickProjectSelect.value = prevQuick;
+        }
+
+        const detailOptionsHtml = state.projects.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+        els.detailProject.innerHTML = detailOptionsHtml;
+      }
+
+      function renderHeaderAndToolbar() {
+        const metaMap = {
+          today: { title: '오늘', sub: '오늘 마감되거나 지연된 핵심 작업입니다.' },
+          upcoming: { title: '예정', sub: '다가오는 일정에 맞춰 미리 준비하세요.' },
+          important: { title: '중요', sub: '별표 표시되었거나 우선순위가 높은 작업입니다.' },
+          all: { title: '전체 할 일', sub: '진행 중인 모든 작업을 한눈에 확인하세요.' },
+          completed: { title: '완료됨', sub: '지금까지 해낸 작업 기록입니다.' },
+        };
+
+        const filtered = getFilteredTasks();
+        if (metaMap[state.activeView]) {
+          els.viewTitle.textContent = metaMap[state.activeView].title;
+          els.viewSubtitle.textContent = metaMap[state.activeView].sub;
+        } else {
+          const proj = state.projects.find(p => p.id === state.activeView);
+          els.viewTitle.textContent = proj ? proj.name : '프로젝트';
+          els.viewSubtitle.textContent = `${proj ? proj.name : '해당'} 프로젝트에 속한 진행 중인 작업입니다.`;
+        }
+        els.viewBadge.textContent = filtered.length;
+
+        // Clear completed button visible in completed view if > 0 completed
+        const completedCount = state.tasks.filter(t => t.completed).length;
+        const showClear = state.activeView === 'completed' && completedCount > 0;
+        els.clearCompletedBtn.classList.toggle('hidden', !showClear);
+        els.clearCompletedBtn.classList.toggle('flex', showClear);
+
+        // Quick date preset styling
+        document.querySelectorAll('.quick-date-btn').forEach(btn => {
+          const active = btn.dataset.quickDate === state.quickDatePreset;
+          btn.classList.toggle('bg-white', active);
+          btn.classList.toggle('dark:bg-slate-700', active);
+          btn.classList.toggle('text-brand-600', active);
+          btn.classList.toggle('dark:text-brand-300', active);
+          btn.classList.toggle('shadow-sm', active);
+          btn.classList.toggle('text-slate-600', !active);
+          btn.classList.toggle('dark:text-slate-400', !active);
+        });
+
+        // Priority filter pills
+        document.querySelectorAll('.priority-filter-btn').forEach(btn => {
+          const active = btn.dataset.priorityFilter === state.priorityFilter;
+          btn.classList.toggle('bg-slate-900', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('dark:bg-white', active);
+          btn.classList.toggle('dark:text-slate-900', active);
+          btn.classList.toggle('bg-white', !active);
+          btn.classList.toggle('dark:bg-slate-900', !active);
+          btn.classList.toggle('text-slate-600', !active);
+          btn.classList.toggle('dark:text-slate-300', !active);
+          btn.classList.toggle('border', !active);
+          btn.classList.toggle('border-slate-200', !active);
+          btn.classList.toggle('dark:border-slate-800', !active);
+        });
+
+        els.clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
+      }
+
+      function renderTasks() {
+        const filtered = getFilteredTasks();
+        if (filtered.length === 0) {
+          els.taskList.innerHTML = '';
+          els.emptyState.classList.remove('hidden');
+          if (state.searchQuery.trim()) {
+            els.emptyTitle.textContent = '검색 결과가 없습니다';
+            els.emptyDesc.textContent = '다른 키워드나 필터로 다시 찾아보세요.';
+          } else if (state.activeView === 'completed') {
+            els.emptyTitle.textContent = '아직 완료된 작업이 없습니다';
+            els.emptyDesc.textContent = '할 일을 체크해 첫 완료 기록을 만들어보세요.';
+          } else {
+            els.emptyTitle.textContent = '모든 할 일을 깔끔하게 비웠어요!';
+            els.emptyDesc.textContent = '상단 입력창에서 새 작업을 추가해보세요.';
+          }
+          return;
+        }
+
+        els.emptyState.classList.add('hidden');
+        const draggableAttr = state.sortBy === 'manual' ? 'draggable="true"' : '';
+
+        els.taskList.innerHTML = filtered.map(task => {
+          const proj = state.projects.find(p => p.id === task.projectId);
+          const projColor = proj ? getColorMeta(proj.color) : PROJECT_COLORS[0];
+          const due = formatDueDateBadge(task.dueDate);
+          const isSelected = state.selectedTaskId === task.id;
+          const isFocused = state.pomo.linkedTaskId === task.id;
+          const totalSubs = (task.subtasks || []).length;
+          const doneSubs = (task.subtasks || []).filter(s => s.completed).length;
+
+          const priorityBadge = task.priority === 'high'
+            ? '<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">높음</span>'
+            : task.priority === 'low'
+              ? '<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">낮음</span>'
+              : '';
+
+          let dueBadgeHtml = '';
+          if (due) {
+            const toneClass = due.tone === 'overdue'
+              ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/15'
+              : due.tone === 'today'
+                ? 'text-brand-600 dark:text-brand-300 bg-brand-50 dark:bg-brand-500/15'
+                : due.tone === 'tomorrow'
+                  ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15'
+                  : 'text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800';
+            dueBadgeHtml = `
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${toneClass}">
+                <i data-lucide="calendar" class="w-3 h-3"></i>
+                ${escapeHtml(due.label)}
+              </span>
+            `;
+          }
+
+          return `
+            <div ${draggableAttr} data-task-id="${escapeHtml(task.id)}" class="task-card group relative flex items-start gap-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border transition-all cursor-pointer ${
+              isSelected
+                ? 'border-brand-400 dark:border-brand-500 ring-2 ring-brand-500/15 shadow-sm'
+                : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-sm'
+            }">
+              <!-- Drag Handle -->
+              ${state.sortBy === 'manual' ? `
+                <div class="hidden sm:flex items-center text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity pt-1 -ml-1 cursor-grab" title="드래그하여 순서 변경">
+                  <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
+                </div>
+              ` : ''}
+
+              <!-- Complete Checkbox -->
+              <button type="button" data-action="toggle-complete" data-id="${escapeHtml(task.id)}" class="mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
+                task.completed
+                  ? 'bg-emerald-500 border-emerald-500 text-white animate-check'
+                  : task.priority === 'high'
+                    ? 'border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10'
+                    : 'border-slate-300 dark:border-slate-600 hover:border-brand-500'
+              }" aria-label="완료 표시">
+                ${task.completed ? '<i data-lucide="check" class="w-3 h-3 stroke-[3]"></i>' : ''}
+              </button>
+
+              <!-- Task Content -->
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold leading-snug break-words ${
+                    task.completed
+                      ? 'line-through text-slate-400 dark:text-slate-500'
+                      : 'text-slate-800 dark:text-slate-100'
+                  }">${escapeHtml(task.title)}</span>
+                  ${isFocused ? '<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-brand-500 text-white shrink-0">집중 중</span>' : ''}
+                </div>
+
+                <!-- Meta Row -->
+                <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                  ${proj ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${projColor.soft}"><span class="w-1.5 h-1.5 rounded-full ${projColor.bg}"></span>${escapeHtml(proj.name)}</span>` : ''}
+                  ${dueBadgeHtml}
+                  ${priorityBadge}
+                  ${totalSubs > 0 ? `
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                      <i data-lucide="list-checks" class="w-3 h-3"></i>
+                      ${doneSubs}/${totalSubs}
+                    </span>
+                  ` : ''}
+                  ${task.notes ? `
+                    <span class="inline-flex items-center text-slate-400 dark:text-slate-500" title="메모 있음">
+                      <i data-lucide="align-left" class="w-3 h-3"></i>
+                    </span>
+                  ` : ''}
+                </div>
+              </div>
+
+              <!-- Quick Right Actions -->
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-action="toggle-star" data-id="${escapeHtml(task.id)}" class="p-1.5 rounded-lg transition-colors ${
+                  task.important
+                    ? 'text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10'
+                    : 'text-slate-300 dark:text-slate-600 opacity-70 sm:opacity-0 group-hover:opacity-100 hover:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }" aria-label="중요 표시">
+                  <i data-lucide="star" class="w-4 h-4 ${task.important ? 'fill-amber-400' : ''}"></i>
+                </button>
+                <button type="button" data-action="delete-task" data-id="${escapeHtml(task.id)}" class="p-1.5 rounded-lg text-slate-300 dark:text-slate-600 opacity-70 sm:opacity-0 group-hover:opacity-100 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors" aria-label="작업 삭제">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderDetailPanel() {
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        if (!task) {
+          els.detailPanel.classList.add('translate-x-full', 'xl:hidden');
+          els.detailPanel.classList.remove('xl:flex');
+          els.detailBackdrop.classList.add('hidden');
+          return;
+        }
+
+        els.detailPanel.classList.remove('translate-x-full', 'xl:hidden');
+        els.detailPanel.classList.add('xl:flex');
+        els.detailBackdrop.classList.remove('hidden');
+
+        // Complete button styling
+        els.detailCompleteBtn.className = `mt-1 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+          task.completed
+            ? 'bg-emerald-500 border-emerald-500 text-white'
+            : 'border-slate-300 dark:border-slate-600 hover:border-brand-500'
+        }`;
+        els.detailCompleteBtn.innerHTML = task.completed ? '<i data-lucide="check" class="w-3 h-3 stroke-[3]"></i>' : '';
+
+        if (document.activeElement !== els.detailTitleInput) {
+          els.detailTitleInput.value = task.title;
+        }
+        els.detailDueDate.value = task.dueDate || '';
+        els.detailPriority.value = task.priority || 'medium';
+        els.detailProject.value = task.projectId || (state.projects[0] ? state.projects[0].id : '');
+        if (document.activeElement !== els.detailNotes) {
+          els.detailNotes.value = task.notes || '';
+        }
+        els.detailCreatedAt.textContent = task.createdAt ? `생성일: ${task.createdAt}` : '';
+
+        // Subtasks
+        const subs = task.subtasks || [];
+        const doneCount = subs.filter(s => s.completed).length;
+        const pct = subs.length > 0 ? Math.round((doneCount / subs.length) * 100) : 0;
+        els.detailSubtaskStats.textContent = `${doneCount}/${subs.length}`;
+        els.detailSubtaskBar.style.width = `${pct}%`;
+
+        els.detailSubtaskList.innerHTML = subs.map(s => `
+          <li class="flex items-center gap-2 group">
+            <button type="button" data-sub-toggle="${escapeHtml(s.id)}" class="w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+              s.completed
+                ? 'bg-emerald-500 border-emerald-500 text-white'
+                : 'border-slate-300 dark:border-slate-600 hover:border-brand-500'
+            }" aria-label="하위 작업 완료">
+              ${s.completed ? '<i data-lucide="check" class="w-2.5 h-2.5 stroke-[3]"></i>' : ''}
+            </button>
+            <span class="flex-1 text-xs break-words ${s.completed ? 'line-through text-slate-400' : 'text-slate-700 dark:text-slate-200'}">${escapeHtml(s.title)}</span>
+            <button type="button" data-sub-delete="${escapeHtml(s.id)}" class="p-1 rounded text-slate-300 hover:text-rose-500 opacity-70 sm:opacity-0 group-hover:opacity-100 transition-opacity" aria-label="하위 작업 삭제">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </li>
+        `).join('');
+      }
+
+      function renderPomodoro() {
+        const { mode, duration, remaining, running, linkedTaskId } = state.pomo;
+        const mins = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+        els.pomoDisplay.textContent = `${pad2(mins)}:${pad2(secs)}`;
+        els.pomoModeLabel.textContent = mode === 'focus' ? '집중 타이머' : '휴식 타이머';
+        els.pomoSwitchModeBtn.textContent = mode === 'focus' ? '휴식 전환' : '집중 전환';
+        const pct = duration > 0 ? Math.max(0, Math.min(100, (remaining / duration) * 100)) : 0;
+        els.pomoBar.style.width = `${pct}%`;
+        els.pomoBar.className = `h-full rounded-full transition-all duration-300 ${mode === 'focus' ? 'bg-brand-400' : 'bg-emerald-400'}`;
+
+        els.pomoToggleBtn.innerHTML = running
+          ? '<i data-lucide="pause" class="w-3.5 h-3.5"></i><span>일시정지</span>'
+          : '<i data-lucide="play" class="w-3.5 h-3.5"></i><span>시작</span>';
+
+        const linked = state.tasks.find(t => t.id === linkedTaskId);
+        els.pomoActiveTask.textContent = linked ? `집중 중: ${linked.title}` : '작업을 선택해 집중해보세요';
+      }
+
+      function renderAll() {
+        renderSidebar();
+        renderHeaderAndToolbar();
+        renderTasks();
+        renderDetailPanel();
+        renderPomodoro();
+        refreshIcons();
+      }
+
+      // ---------- Actions ----------
+      function setQuickDatePreset(preset) {
+        state.quickDatePreset = preset;
+        if (preset === 'today') {
+          els.quickDateInput.value = getDateStr(0);
+        } else if (preset === 'tomorrow') {
+          els.quickDateInput.value = getDateStr(1);
+        } else if (preset === 'none') {
+          els.quickDateInput.value = '';
+        }
+        renderHeaderAndToolbar();
+      }
+
+      function addTask(title) {
+        const clean = title.trim();
+        if (!clean) return;
+
+        const minOrder = state.tasks.reduce((min, t) => Math.min(min, t.order ?? 0), 0);
+        const newTask = {
+          id: uid('task'),
+          title: clean,
+          notes: '',
+          dueDate: els.quickDateInput.value || '',
+          priority: els.quickPrioritySelect.value || 'medium',
+          projectId: els.quickProjectSelect.value || (state.projects[0] ? state.projects[0].id : 'work'),
+          important: state.activeView === 'important',
+          completed: false,
+          order: minOrder - 1,
+          createdAt: getDateStr(0),
+          subtasks: [],
+        };
+
+        state.tasks.unshift(newTask);
+        saveState();
+        els.quickAddInput.value = '';
+        renderAll();
+        showToast('새 할 일이 추가되었습니다.');
+      }
+
+      function toggleTaskComplete(taskId) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task) return;
+        task.completed = !task.completed;
+        saveState();
+        renderAll();
+
+        if (task.completed) {
+          const today = getDateStr(0);
+          const remainingToday = state.tasks.filter(t => !t.completed && t.dueDate && t.dueDate <= today).length;
+          if ((remainingToday === 0 || task.priority === 'high') && typeof window.confetti === 'function') {
+            window.confetti({
+              particleCount: remainingToday === 0 ? 70 : 32,
+              spread: 60,
+              origin: { y: 0.72 },
+            });
+          }
+          showToast(remainingToday === 0 ? '오늘의 할 일을 모두 완료했어요!' : '작업을 완료했습니다.');
+        }
+      }
+
+      function toggleTaskStar(taskId) {
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task) return;
+        task.important = !task.important;
+        saveState();
+        renderAll();
+      }
+
+      function deleteTask(taskId) {
+        const idx = state.tasks.findIndex(t => t.id === taskId);
+        if (idx === -1) return;
+        state.undoSnapshot = JSON.parse(JSON.stringify(state.tasks));
+        state.tasks.splice(idx, 1);
+        if (state.selectedTaskId === taskId) state.selectedTaskId = null;
+        if (state.pomo.linkedTaskId === taskId) state.pomo.linkedTaskId = null;
+        saveState();
+        renderAll();
+        showToast('할 일이 삭제되었습니다.', true);
+      }
+
+      function undoLastDelete() {
+        if (!state.undoSnapshot) return;
+        state.tasks = state.undoSnapshot;
+        state.undoSnapshot = null;
+        saveState();
+        renderAll();
+        showToast('삭제가 취소되었습니다.');
+      }
+
+      function clearCompletedTasks() {
+        const count = state.tasks.filter(t => t.completed).length;
+        if (count === 0) return;
+        openConfirm(
+          '완료된 항목 비우기',
+          `완료된 작업 ${count}개를 모두 삭제하시겠습니까?`,
+          () => {
+            state.undoSnapshot = JSON.parse(JSON.stringify(state.tasks));
+            state.tasks = state.tasks.filter(t => !t.completed);
+            if (!state.tasks.some(t => t.id === state.selectedTaskId)) {
+              state.selectedTaskId = null;
+            }
+            saveState();
+            renderAll();
+            showToast(`완료된 작업 ${count}개를 정리했습니다.`, true);
+          }
+        );
+      }
+
+      // ---------- Pomodoro Timer Logic ----------
+      function stopPomodoroInterval() {
+        if (state.pomo.intervalId !== null) {
+          clearInterval(state.pomo.intervalId);
+          state.pomo.intervalId = null;
+        }
+        state.pomo.running = false;
+      }
+
+      function togglePomodoro() {
+        if (state.pomo.running) {
+          stopPomodoroInterval();
+          renderPomodoro();
+          refreshIcons();
+          return;
+        }
+        stopPomodoroInterval();
+        state.pomo.running = true;
+        state.pomo.intervalId = setInterval(() => {
+          if (state.pomo.remaining > 0) {
+            state.pomo.remaining -= 1;
+            renderPomodoro();
+          } else {
+            stopPomodoroInterval();
+            if (typeof window.confetti === 'function') {
+              window.confetti({ particleCount: 55, spread: 70, origin: { y: 0.75 } });
+            }
+            showToast(state.pomo.mode === 'focus' ? '집중 세션 완료! 잠시 휴식하세요.' : '휴식 완료! 다시 집중해볼까요?');
+            renderPomodoro();
+            refreshIcons();
+          }
+        }, 1000);
+        renderPomodoro();
+        refreshIcons();
+      }
+
+      function resetPomodoro() {
+        stopPomodoroInterval();
+        state.pomo.remaining = state.pomo.duration;
+        renderPomodoro();
+        refreshIcons();
+      }
+
+      function switchPomodoroMode() {
+        stopPomodoroInterval();
+        state.pomo.mode = state.pomo.mode === 'focus' ? 'break' : 'focus';
+        state.pomo.duration = state.pomo.mode === 'focus' ? 25 * 60 : 5 * 60;
+        state.pomo.remaining = state.pomo.duration;
+        renderPomodoro();
+        refreshIcons();
+      }
+
+      // ---------- Project Modal ----------
+      function renderColorPicker() {
+        els.colorPickerGroup.innerHTML = PROJECT_COLORS.map(c => `
+          <button type="button" data-pick-color="${c.id}" class="w-7 h-7 rounded-full ${c.bg} flex items-center justify-center transition-transform ${
+            state.newProjectColor === c.id ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 scale-110' : 'opacity-80 hover:opacity-100'
+          }" aria-label="${c.id}">
+            ${state.newProjectColor === c.id ? '<i data-lucide="check" class="w-3.5 h-3.5 text-white stroke-[3]"></i>' : ''}
+          </button>
+        `).join('');
+        refreshIcons();
+      }
+
+      function openProjectModal() {
+        els.projectNameInput.value = '';
+        state.newProjectColor = 'indigo';
+        renderColorPicker();
+        els.projectModal.classList.remove('hidden');
+        els.projectModal.classList.add('flex');
+        setTimeout(() => els.projectNameInput.focus(), 50);
+      }
+
+      function closeProjectModal() {
+        els.projectModal.classList.add('hidden');
+        els.projectModal.classList.remove('flex');
+      }
+
+      // ---------- Mobile Sidebar Helpers ----------
+      function openMobileSidebar() {
+        els.sidebar.classList.remove('-translate-x-full');
+        els.sidebarBackdrop.classList.remove('hidden');
+      }
+
+      function closeMobileSidebar() {
+        els.sidebar.classList.add('-translate-x-full');
+        els.sidebarBackdrop.classList.add('hidden');
+      }
+
+      // ---------- Event Listeners ----------
+      els.openSidebarBtn.addEventListener('click', openMobileSidebar);
+      els.closeSidebarBtn.addEventListener('click', closeMobileSidebar);
+      els.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+
+      els.themeToggleBtn.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.contains('dark');
+        applyTheme(!isDark);
+      });
+
+      // Smart view clicks
+      els.smartViewsList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-view]');
+        if (!btn) return;
+        state.activeView = btn.dataset.view;
+        closeMobileSidebar();
+        renderAll();
+      });
+
+      // Project view clicks
+      els.projectsList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-project-view]');
+        if (!btn) return;
+        state.activeView = btn.dataset.projectView;
+        closeMobileSidebar();
+        renderAll();
+      });
+
+      // Quick Add form
+      els.quickAddForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        addTask(els.quickAddInput.value);
+      });
+
+      document.querySelectorAll('.quick-date-btn').forEach(btn => {
+        btn.addEventListener('click', () => setQuickDatePreset(btn.dataset.quickDate));
+      });
+
+      els.quickDateInput.addEventListener('change', () => {
+        const val = els.quickDateInput.value;
+        if (val === getDateStr(0)) state.quickDatePreset = 'today';
+        else if (val === getDateStr(1)) state.quickDatePreset = 'tomorrow';
+        else if (!val) state.quickDatePreset = 'none';
+        else state.quickDatePreset = 'custom';
+        renderHeaderAndToolbar();
+      });
+
+      // Search & Filter & Sort
+      function handleSearchChange(val) {
+        state.searchQuery = val;
+        if (els.searchInput.value !== val) els.searchInput.value = val;
+        if (els.mobileSearchInput.value !== val) els.mobileSearchInput.value = val;
+        renderHeaderAndToolbar();
+        renderTasks();
+        refreshIcons();
+      }
+
+      els.searchInput.addEventListener('input', (e) => handleSearchChange(e.target.value));
+      els.mobileSearchInput.addEventListener('input', (e) => handleSearchChange(e.target.value));
+      els.clearSearchBtn.addEventListener('click', () => handleSearchChange(''));
+
+      els.priorityFilterGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-priority-filter]');
+        if (!btn) return;
+        state.priorityFilter = btn.dataset.priorityFilter;
+        renderHeaderAndToolbar();
+        renderTasks();
+        refreshIcons();
+      });
+
+      els.sortSelect.addEventListener('change', (e) => {
+        state.sortBy = e.target.value;
+        renderTasks();
+        refreshIcons();
+      });
+
+      els.clearCompletedBtn.addEventListener('click', clearCompletedTasks);
+
+      // Task List delegation (click + drag & drop)
+      els.taskList.addEventListener('click', (e) => {
+        const actionBtn = e.target.closest('[data-action]');
+        if (actionBtn) {
+          e.stopPropagation();
+          const { action, id } = actionBtn.dataset;
+          if (action === 'toggle-complete') toggleTaskComplete(id);
+          else if (action === 'toggle-star') toggleTaskStar(id);
+          else if (action === 'delete-task') deleteTask(id);
+          return;
+        }
+        const card = e.target.closest('[data-task-id]');
+        if (card) {
+          state.selectedTaskId = card.dataset.taskId;
+          renderAll();
+        }
+      });
+
+      els.taskList.addEventListener('dragstart', (e) => {
+        if (state.sortBy !== 'manual') return;
+        const card = e.target.closest('[data-task-id]');
+        if (!card) return;
+        state.draggedTaskId = card.dataset.taskId;
+        card.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', state.draggedTaskId);
+      });
+
+      els.taskList.addEventListener('dragend', () => {
+        state.draggedTaskId = null;
+        els.taskList.querySelectorAll('.task-card').forEach(el => {
+          el.classList.remove('dragging', 'drag-over');
+        });
+      });
+
+      els.taskList.addEventListener('dragover', (e) => {
+        if (state.sortBy !== 'manual' || !state.draggedTaskId) return;
+        e.preventDefault();
+        const card = e.target.closest('[data-task-id]');
+        els.taskList.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+        if (card && card.dataset.taskId !== state.draggedTaskId) {
+          card.classList.add('drag-over');
+        }
+      });
+
+      els.taskList.addEventListener('drop', (e) => {
+        if (state.sortBy !== 'manual' || !state.draggedTaskId) return;
+        e.preventDefault();
+        const targetCard = e.target.closest('[data-task-id]');
+        if (!targetCard) return;
+        const targetId = targetCard.dataset.taskId;
+        if (targetId === state.draggedTaskId) return;
+
+        const ordered = getFilteredTasks();
+        const fromIdx = ordered.findIndex(t => t.id === state.draggedTaskId);
+        const toIdx = ordered.findIndex(t => t.id === targetId);
+        if (fromIdx === -1 || toIdx === -1) return;
+
+        const [moved] = ordered.splice(fromIdx, 1);
+        ordered.splice(toIdx, 0, moved);
+        ordered.forEach((t, i) => { t.order = i; });
+        saveState();
+        renderTasks();
+        refreshIcons();
+      });
+
+      // Detail Panel bindings
+      function closeDetailPanel() {
+        state.selectedTaskId = null;
+        renderAll();
+      }
+
+      els.closeDetailBtn.addEventListener('click', closeDetailPanel);
+      els.detailBackdrop.addEventListener('click', closeDetailPanel);
+
+      els.detailCompleteBtn.addEventListener('click', () => {
+        if (state.selectedTaskId) toggleTaskComplete(state.selectedTaskId);
+      });
+
+      els.detailFocusBtn.addEventListener('click', () => {
+        if (!state.selectedTaskId) return;
+        state.pomo.linkedTaskId = state.selectedTaskId;
+        if (!state.pomo.running) {
+          state.pomo.mode = 'focus';
+          state.pomo.duration = 25 * 60;
+          state.pomo.remaining = 25 * 60;
+        }
+        renderAll();
+        showToast('포모도로 타이머에 작업이 연결되었습니다.');
+      });
+
+      els.detailTitleInput.addEventListener('input', (e) => {
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        if (!task) return;
+        task.title = e.target.value;
+        saveState();
+        renderTasks();
+        refreshIcons();
+      });
+
+      els.detailDueDate.addEventListener('change', (e) => {
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        if (!task) return;
+        task.dueDate = e.target.value;
+        saveState();
+        renderAll();
+      });
+
+      els.detailPriority.addEventListener('change', (e) => {
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        if (!task) return;
+        task.priority = e.target.value;
+        saveState();
+        renderAll();
+      });
+
+      els.detailProject.addEventListener('change', (e) => {
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        if (!task) return;
+        task.projectId = e.target.value;
+        saveState();
+        renderAll();
+      });
+
+      els.detailNotes.addEventListener('input', (e) => {
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        if (!task) return;
+        task.notes = e.target.value;
+        saveState();
+        renderTasks();
+        refreshIcons();
+      });
+
+      els.addSubtaskForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        const text = els.newSubtaskInput.value.trim();
+        if (!task || !text) return;
+        if (!Array.isArray(task.subtasks)) task.subtasks = [];
+        task.subtasks.push({ id: uid('sub'), title: text, completed: false });
+        els.newSubtaskInput.value = '';
+        saveState();
+        renderAll();
+      });
+
+      els.detailSubtaskList.addEventListener('click', (e) => {
+        const task = state.tasks.find(t => t.id === state.selectedTaskId);
+        if (!task || !Array.isArray(task.subtasks)) return;
+
+        const toggleBtn = e.target.closest('[data-sub-toggle]');
+        if (toggleBtn) {
+          const sub = task.subtasks.find(s => s.id === toggleBtn.dataset.subToggle);
+          if (sub) {
+            sub.completed = !sub.completed;
+            saveState();
+            renderAll();
+          }
+          return;
+        }
+        const delBtn = e.target.closest('[data-sub-delete]');
+        if (delBtn) {
+          task.subtasks = task.subtasks.filter(s => s.id !== delBtn.dataset.subDelete);
+          saveState();
+          renderAll();
+        }
+      });
+
+      els.detailDeleteBtn.addEventListener('click', () => {
+        if (state.selectedTaskId) deleteTask(state.selectedTaskId);
+      });
+
+      // Pomodoro buttons
+      els.pomoToggleBtn.addEventListener('click', togglePomodoro);
+      els.pomoResetBtn.addEventListener('click', resetPomodoro);
+      els.pomoSwitchModeBtn.addEventListener('click', switchPomodoroMode);
+
+      // Project Modal bindings
+      els.openAddProjectBtn.addEventListener('click', openProjectModal);
+      els.closeProjectModalBtn.addEventListener('click', closeProjectModal);
+      els.cancelProjectBtn.addEventListener('click', closeProjectModal);
+      els.colorPickerGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-pick-color]');
+        if (!btn) return;
+        state.newProjectColor = btn.dataset.pickColor;
+        renderColorPicker();
+      });
+
+      els.addProjectForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = els.projectNameInput.value.trim();
+        if (!name) return;
+        const newProj = { id: uid('proj'), name, color: state.newProjectColor };
+        state.projects.push(newProj);
+        state.activeView = newProj.id;
+        saveState();
+        closeProjectModal();
+        renderAll();
+        showToast(`'${name}' 프로젝트가 생성되었습니다.`);
+      });
+
+      // Backup Modal bindings
+      function openBackupModal() {
+        els.backupModal.classList.remove('hidden');
+        els.backupModal.classList.add('flex');
+      }
+      function closeBackupModal() {
+        els.backupModal.classList.add('hidden');
+        els.backupModal.classList.remove('flex');
+      }
+
+      els.openBackupBtn.addEventListener('click', openBackupModal);
+      els.closeBackupModalBtn.addEventListener('click', closeBackupModal);
+      els.closeBackupFooterBtn.addEventListener('click', closeBackupModal);
+
+      els.exportJsonBtn.addEventListener('click', () => {
+        const dataStr = JSON.stringify({ projects: state.projects, tasks: state.tasks }, null, 2);
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `checkflow-backup-${getDateStr(0)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('JSON 백업 파일이 다운로드되었습니다.');
+      });
+
+      els.importJsonInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || '{}'));
+            if (!Array.isArray(parsed.projects) || !Array.isArray(parsed.tasks)) {
+              showToast('올바른 백업 JSON 형식이 아닙니다.');
+              return;
+            }
+            state.projects = parsed.projects;
+            state.tasks = parsed.tasks;
+            state.selectedTaskId = null;
+            saveState();
+            closeBackupModal();
+            renderAll();
+            showToast('백업 데이터를 성공적으로 불러왔습니다.');
+          } catch (err) {
+            showToast('파일을 읽는 중 오류가 발생했습니다.');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      els.resetDemoBtn.addEventListener('click', () => {
+        closeBackupModal();
+        openConfirm(
+          '샘플 데이터로 초기화',
+          '현재 저장된 모든 할 일과 프로젝트가 기본 샘플 데이터로 대체됩니다.',
+          () => {
+            const def = createDefaultData();
+            state.projects = def.projects;
+            state.tasks = def.tasks;
+            state.activeView = 'today';
+            state.selectedTaskId = null;
+            saveState();
+            renderAll();
+            showToast('샘플 데이터로 초기화되었습니다.');
+          }
+        );
+      });
+
+      // Confirm & Toast Undo bindings
+      els.confirmCancelBtn.addEventListener('click', closeConfirm);
+      els.confirmOkBtn.addEventListener('click', () => {
+        const cb = state.confirmCallback;
+        closeConfirm();
+        if (typeof cb === 'function') cb();
+      });
+      els.toastUndoBtn.addEventListener('click', undoLastDelete);
+
+      // Keyboard Shortcuts
+      document.addEventListener('keydown', (e) => {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag);
+        if (e.key === 'Escape') {
+          closeProjectModal();
+          closeBackupModal();
+          closeConfirm();
+          if (state.selectedTaskId) closeDetailPanel();
+          return;
+        }
+        if (!isTyping && (e.key === 'n' || e.key === 'N')) {
+          e.preventDefault();
+          els.quickAddInput.focus();
+        }
+      });
+
+      // ---------- Init ----------
+      initTheme();
+      loadState();
+      setQuickDatePreset('today');
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
